@@ -35,6 +35,7 @@ ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 
 DEFAULT_CORS_ORIGINS = [
+    "https://solaraimonitoring.vercel.app",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:3000",
