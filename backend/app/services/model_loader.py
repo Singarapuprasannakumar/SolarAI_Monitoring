@@ -3,15 +3,46 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+import httpx
 import torch
 import torch.nn as nn
 from torchvision import models
 
 from app.config import Settings
 from app.models import IncepViT
+
+logger = logging.getLogger("impeccable.model_loader")
+
+
+def _ensure_checkpoint_file(path: Path, download_url: Optional[str]) -> None:
+    """Download checkpoint atomically if missing on disk and a download URL is configured."""
+    if path.exists() and path.stat().st_size > 0:
+        return
+    if not download_url:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".pth.tmp")
+    logger.info("Downloading checkpoint %s from external URL...", path.name)
+    try:
+        with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+            with client.stream("GET", download_url) as resp:
+                resp.raise_for_status()
+                with tmp_path.open("wb") as f:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                        if chunk:
+                            f.write(chunk)
+        if tmp_path.stat().st_size <= 0:
+            raise ValueError(f"Downloaded checkpoint from {download_url} is empty.")
+        tmp_path.replace(path)
+        logger.info("Downloaded checkpoint %s (%d bytes).", path.name, path.stat().st_size)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 @dataclass
@@ -93,6 +124,7 @@ def _load_single_model(
     target_gradcam_layer: str,
     device: torch.device,
     expected_classes: list[str],
+    download_url: Optional[str] = None,
 ) -> LoadedModelEntry:
     entry = LoadedModelEntry(
         name=name,
@@ -101,6 +133,8 @@ def _load_single_model(
         target_gradcam_layer=target_gradcam_layer,
     )
     try:
+        _ensure_checkpoint_file(path, download_url)
+        entry.checkpoint_size_bytes = path.stat().st_size if path.exists() else 0
         checkpoint = _read_checkpoint(path, device)
         state_dict = checkpoint["model_state_dict"]
         ckpt_classes = checkpoint.get("class_names")
@@ -142,6 +176,7 @@ def load_model_registry(settings: Settings) -> ModelRegistry:
         target_gradcam_layer="Mixed_7c",
         device=device,
         expected_classes=settings.class_names,
+        download_url=settings.inception_checkpoint_url,
     )
 
     incepvit_entry = _load_single_model(
@@ -151,6 +186,7 @@ def load_model_registry(settings: Settings) -> ModelRegistry:
         target_gradcam_layer="backbone.Mixed_7c",
         device=device,
         expected_classes=settings.class_names,
+        download_url=settings.incepvit_checkpoint_url,
     )
 
     return ModelRegistry(

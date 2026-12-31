@@ -60,6 +60,8 @@ class Settings:
     model_names: List[str] = field(default_factory=lambda: ["InceptionV3", "IncepViT"])
     inception_checkpoint: Path = CHECKPOINTS_DIR / "InceptionV3_best.pth"
     incepvit_checkpoint: Path = CHECKPOINTS_DIR / "IncepViT_best.pth"
+    inception_checkpoint_url: Optional[str] = None
+    incepvit_checkpoint_url: Optional[str] = None
     storage_dir: Path = STORAGE_DIR
     database_path: Path = DATABASE_PATH
     max_upload_size_bytes: int = MAX_UPLOAD_SIZE_BYTES
@@ -150,6 +152,13 @@ def load_settings() -> Settings:
         settings.supabase_url = supa_url.rstrip("/")
     if supa_key:
         settings.supabase_service_role_key = supa_key
+
+    inc_url = os.getenv("INCEPTION_CHECKPOINT_URL", "").strip()
+    vit_url = os.getenv("INCEPVIT_CHECKPOINT_URL", "").strip()
+    if inc_url:
+        settings.inception_checkpoint_url = inc_url
+    if vit_url:
+        settings.incepvit_checkpoint_url = vit_url
 
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     return settings
