@@ -12,9 +12,9 @@ from app.services.model_loader import _ensure_checkpoint_file
 
 def test_ensure_checkpoint_file_skips_when_present(tmp_path: Path):
     ckpt = tmp_path / "InceptionV3_best.pth"
-    ckpt.write_bytes(b"existing-weights")
+    ckpt.write_bytes(b"x" * 2048)
     _ensure_checkpoint_file(ckpt, download_url="https://example.invalid/should-not-fetch")
-    assert ckpt.read_bytes() == b"existing-weights"
+    assert ckpt.read_bytes() == b"x" * 2048
 
 
 def test_ensure_checkpoint_file_downloads_atomically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

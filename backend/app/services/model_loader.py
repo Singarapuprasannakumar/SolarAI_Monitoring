@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import gc
+import hashlib
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -19,15 +20,29 @@ from app.models import IncepViT
 logger = logging.getLogger("impeccable.model_loader")
 
 
-def _ensure_checkpoint_file(path: Path, download_url: Optional[str]) -> None:
-    """Download checkpoint atomically if missing on disk and a download URL is configured."""
-    if path.exists() and path.stat().st_size > 0:
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _ensure_checkpoint_file(
+    path: Path,
+    download_url: Optional[str],
+    expected_sha256: Optional[str] = None,
+) -> None:
+    """Download checkpoint atomically if missing on disk and verify SHA256 integrity."""
+    if path.exists() and path.stat().st_size > 1024:
+        logger.info("Checkpoint present at %s (%d bytes).", path, path.stat().st_size)
         return
     if not download_url:
+        logger.warning("Checkpoint missing at %s and no download URL configured.", path)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(".pth.tmp")
-    logger.info("Downloading checkpoint %s from external URL...", path.name)
+    logger.info("Downloading checkpoint %s from %s...", path.name, download_url)
     try:
         with httpx.Client(timeout=180.0, follow_redirects=True) as client:
             with client.stream("GET", download_url) as resp:
@@ -38,6 +53,13 @@ def _ensure_checkpoint_file(path: Path, download_url: Optional[str]) -> None:
                             f.write(chunk)
         if tmp_path.stat().st_size <= 0:
             raise ValueError(f"Downloaded checkpoint from {download_url} is empty.")
+        if expected_sha256:
+            actual = _sha256_file(tmp_path)
+            if actual != expected_sha256.lower():
+                raise ValueError(
+                    f"SHA256 mismatch for {path.name}: expected {expected_sha256}, got {actual}"
+                )
+            logger.info("Verified SHA256 for %s: %s", path.name, actual)
         tmp_path.replace(path)
         logger.info("Downloaded checkpoint %s (%d bytes).", path.name, path.stat().st_size)
     except Exception:
@@ -126,6 +148,7 @@ def _load_single_model(
     device: torch.device,
     expected_classes: list[str],
     download_url: Optional[str] = None,
+    expected_sha256: Optional[str] = None,
 ) -> LoadedModelEntry:
     entry = LoadedModelEntry(
         name=name,
@@ -134,7 +157,7 @@ def _load_single_model(
         target_gradcam_layer=target_gradcam_layer,
     )
     try:
-        _ensure_checkpoint_file(path, download_url)
+        _ensure_checkpoint_file(path, download_url, expected_sha256=expected_sha256)
         entry.checkpoint_size_bytes = path.stat().st_size if path.exists() else 0
         checkpoint = _read_checkpoint(path, device)
         state_dict = checkpoint["model_state_dict"]
@@ -182,6 +205,7 @@ def load_model_registry(settings: Settings) -> ModelRegistry:
         device=device,
         expected_classes=settings.class_names,
         download_url=settings.inception_checkpoint_url,
+        expected_sha256=settings.inception_checkpoint_sha256,
     )
 
     incepvit_entry = _load_single_model(
@@ -192,6 +216,7 @@ def load_model_registry(settings: Settings) -> ModelRegistry:
         device=device,
         expected_classes=settings.class_names,
         download_url=settings.incepvit_checkpoint_url,
+        expected_sha256=settings.incepvit_checkpoint_sha256,
     )
 
     return ModelRegistry(

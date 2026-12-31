@@ -60,8 +60,14 @@ class Settings:
     model_names: List[str] = field(default_factory=lambda: ["InceptionV3", "IncepViT"])
     inception_checkpoint: Path = CHECKPOINTS_DIR / "InceptionV3_best.pth"
     incepvit_checkpoint: Path = CHECKPOINTS_DIR / "IncepViT_best.pth"
-    inception_checkpoint_url: Optional[str] = None
-    incepvit_checkpoint_url: Optional[str] = None
+    inception_checkpoint_url: Optional[str] = (
+        "https://github.com/Singarapuprasannakumar/SolarAI_Monitoring/releases/download/v1.0-checkpoints/InceptionV3_best.pth"
+    )
+    incepvit_checkpoint_url: Optional[str] = (
+        "https://github.com/Singarapuprasannakumar/SolarAI_Monitoring/releases/download/v1.0-checkpoints/IncepViT_best.pth"
+    )
+    inception_checkpoint_sha256: str = "4b843db92ff31a33f1f53f1c37777b1bcab2e66355191b68157fe6f8a134db4b"
+    incepvit_checkpoint_sha256: str = "d9ba6b62cbb98c721fd827481f27cc409c43e21020b73d135b8dfa906035804f"
     storage_dir: Path = STORAGE_DIR
     database_path: Path = DATABASE_PATH
     max_upload_size_bytes: int = MAX_UPLOAD_SIZE_BYTES
