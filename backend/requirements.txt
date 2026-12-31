@@ -1,0 +1,12 @@
+# Verified environment: Python 3.14.0 (CPU build)
+fastapi==0.124.0
+uvicorn[standard]==0.38.0
+python-multipart==0.0.32
+pillow==12.3.0
+numpy==2.3.5
+torch==2.13.0
+torchvision==0.28.0
+opencv-python-headless==5.0.0.93
+pydantic==2.12.5
+httpx==0.28.1
+pytest==9.0.3

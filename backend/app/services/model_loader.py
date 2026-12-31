@@ -1,0 +1,161 @@
+"""Reliable checkpoint loading and model registry for FastAPI lifespan startup."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import torch
+import torch.nn as nn
+from torchvision import models
+
+from app.config import Settings
+from app.models import IncepViT
+
+
+@dataclass
+class LoadedModelEntry:
+    name: str
+    model: Optional[nn.Module] = None
+    loaded: bool = False
+    checkpoint_path: str = ""
+    checkpoint_size_bytes: int = 0
+    architecture: Optional[str] = None
+    stage: Optional[str] = None
+    best_val_f1: Optional[float] = None
+    class_names: Optional[list[str]] = None
+    image_size: Optional[int] = None
+    state_dict_keys: Optional[int] = None
+    target_gradcam_layer: Optional[str] = None
+    error: Optional[str] = None
+
+
+@dataclass
+class ModelRegistry:
+    device: torch.device = field(default_factory=lambda: torch.device("cpu"))
+    cuda_available: bool = False
+    inception: LoadedModelEntry = field(
+        default_factory=lambda: LoadedModelEntry(name="InceptionV3")
+    )
+    incepvit: LoadedModelEntry = field(
+        default_factory=lambda: LoadedModelEntry(name="IncepViT")
+    )
+
+    @property
+    def all_loaded(self) -> bool:
+        return self.inception.loaded and self.incepvit.loaded
+
+
+def _build_inception_v3(num_classes: int) -> nn.Module:
+    # Weights=None guarantees no downloads during inference.
+    # AuxLogits is removed to match the verified checkpoint state_dict (566 keys).
+    model = models.inception_v3(weights=None, aux_logits=True, init_weights=False)
+    model.AuxLogits = None
+    model.aux_logits = False
+    model.fc = nn.Linear(model.fc.in_features, num_classes)
+    return model
+
+
+def _build_incep_vit(num_classes: int) -> nn.Module:
+    # Verified against IncepViT_best.pth (621 keys, strict=True match).
+    return IncepViT(
+        num_classes=num_classes,
+        pretrained=False,
+        embed_dim=512,
+        num_heads=8,
+        num_layers=4,
+    )
+
+
+def _read_checkpoint(path: Path, device: torch.device) -> Dict[str, Any]:
+    if not path.exists():
+        raise FileNotFoundError(f"Checkpoint file not found: {path}")
+    size = path.stat().st_size
+    if size <= 0:
+        raise ValueError(f"Checkpoint file is empty (0 bytes): {path}")
+
+    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    if not isinstance(checkpoint, dict):
+        raise ValueError(f"Unexpected checkpoint format in {path}: expected dict, got {type(checkpoint)}")
+    if "model_state_dict" not in checkpoint:
+        raise KeyError(
+            f"Checkpoint {path} is missing required 'model_state_dict' key. "
+            f"Found keys: {list(checkpoint.keys())}"
+        )
+    return checkpoint
+
+
+def _load_single_model(
+    name: str,
+    path: Path,
+    builder,
+    target_gradcam_layer: str,
+    device: torch.device,
+    expected_classes: list[str],
+) -> LoadedModelEntry:
+    entry = LoadedModelEntry(
+        name=name,
+        checkpoint_path=str(path),
+        checkpoint_size_bytes=path.stat().st_size if path.exists() else 0,
+        target_gradcam_layer=target_gradcam_layer,
+    )
+    try:
+        checkpoint = _read_checkpoint(path, device)
+        state_dict = checkpoint["model_state_dict"]
+        ckpt_classes = checkpoint.get("class_names")
+        if ckpt_classes is not None and list(ckpt_classes) != list(expected_classes):
+            raise ValueError(
+                f"Class order mismatch for {name}: checkpoint has {ckpt_classes}, "
+                f"config expects {expected_classes}."
+            )
+
+        model = builder(len(expected_classes))
+        # Strict loading guarantees exact key and tensor-shape compatibility.
+        model.load_state_dict(state_dict, strict=True)
+        model.to(device)
+        model.eval()
+
+        entry.model = model
+        entry.loaded = True
+        entry.architecture = checkpoint.get("architecture", name)
+        entry.stage = checkpoint.get("stage")
+        raw_f1 = checkpoint.get("best_val_f1")
+        entry.best_val_f1 = float(raw_f1) if raw_f1 is not None else None
+        entry.class_names = list(ckpt_classes) if ckpt_classes is not None else list(expected_classes)
+        entry.image_size = int(checkpoint["image_size"]) if "image_size" in checkpoint else None
+        entry.state_dict_keys = len(state_dict)
+    except Exception as exc:
+        entry.loaded = False
+        entry.error = f"{type(exc).__name__}: {exc}"
+    return entry
+
+
+def load_model_registry(settings: Settings) -> ModelRegistry:
+    cuda_available = torch.cuda.is_available()
+    device = torch.device("cuda" if cuda_available else "cpu")
+
+    inception_entry = _load_single_model(
+        name="InceptionV3",
+        path=settings.inception_checkpoint,
+        builder=_build_inception_v3,
+        target_gradcam_layer="Mixed_7c",
+        device=device,
+        expected_classes=settings.class_names,
+    )
+
+    incepvit_entry = _load_single_model(
+        name="IncepViT",
+        path=settings.incepvit_checkpoint,
+        builder=_build_incep_vit,
+        target_gradcam_layer="backbone.Mixed_7c",
+        device=device,
+        expected_classes=settings.class_names,
+    )
+
+    return ModelRegistry(
+        device=device,
+        cuda_available=cuda_available,
+        inception=inception_entry,
+        incepvit=incepvit_entry,
+    )

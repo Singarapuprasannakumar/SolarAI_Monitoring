@@ -1,0 +1,32 @@
+# Secrets & environment files (NEVER commit)
+.env
+**/.env
+.env.local
+**/.env.local
+
+# Python virtual environments & caches
+venv/
+.venv/
+**/__pycache__/
+**/.pytest_cache/
+*.pyc
+*.pyo
+
+# Node / Vite build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Local SQLite runtime storage & generated uploads/heatmaps
+backend/storage/*.db*
+backend/storage/assets/
+backend/storage/uploads/
+backend/storage/gradcam/
+
+# Large trained model checkpoints (>100MB GitHub limit for IncepViT_best.pth)
+backend/checkpoints/*.pth
+backend/checkponts/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
