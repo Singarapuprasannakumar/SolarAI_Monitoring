@@ -9,10 +9,11 @@ from app.main import app
 
 
 VERCEL_ORIGIN = "https://solaraimonitoring.vercel.app"
+VERCEL_HYPHEN_ORIGIN = "https://solarai-monitoring.vercel.app"
 LOCAL_ORIGIN = "http://localhost:5173"
 
 
-@pytest.mark.parametrize("origin", [VERCEL_ORIGIN, LOCAL_ORIGIN])
+@pytest.mark.parametrize("origin", [VERCEL_ORIGIN, VERCEL_HYPHEN_ORIGIN, LOCAL_ORIGIN])
 def test_cors_preflight_and_get_responses(origin: str):
     with TestClient(app) as client:
         pre = client.options(

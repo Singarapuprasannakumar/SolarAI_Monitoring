@@ -11,7 +11,7 @@ from PIL import Image
 from app.config import Settings
 from app.schemas import ModelPrediction
 from app.services.image_processing import preprocess_pil_image
-from app.services.model_loader import LoadedModelEntry, ModelRegistry
+from app.services.model_loader import LoadedModelEntry, ModelRegistry, temporary_loaded_model
 
 
 def _run_single_model(
@@ -68,8 +68,10 @@ def run_dual_inference(
     start = time.perf_counter()
     input_tensor = preprocess_pil_image(image, settings, registry.device)
 
-    inception_pred = _run_single_model(registry.inception, input_tensor, settings.class_names)
-    incepvit_pred = _run_single_model(registry.incepvit, input_tensor, settings.class_names)
+    with temporary_loaded_model(registry.inception, settings, registry.device) as inc_entry:
+        inception_pred = _run_single_model(inc_entry, input_tensor, settings.class_names)
+    with temporary_loaded_model(registry.incepvit, settings, registry.device) as vit_entry:
+        incepvit_pred = _run_single_model(vit_entry, input_tensor, settings.class_names)
 
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     return inception_pred, incepvit_pred, round(elapsed_ms, 2)

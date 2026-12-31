@@ -26,7 +26,7 @@ from torchvision import transforms
 
 from app.config import Settings
 from app.services.image_processing import preprocess_pil_image
-from app.services.model_loader import LoadedModelEntry, ModelRegistry
+from app.services.model_loader import LoadedModelEntry, ModelRegistry, temporary_loaded_model
 
 
 EXPLANATION_DISCLAIMER = (
@@ -298,15 +298,16 @@ def generate_gradcam_bundle(
 
     outputs: Dict[str, Dict[str, object]] = {}
     for key, entry in entries:
-        outputs[key] = _compute_explanation_for_entry(
-            entry=entry,
-            input_tensor=input_tensor,
-            original_rgb=display_img,
-            class_names=settings.class_names,
-            method=norm_method,
-            target_layer_name=target_layer,
-            target_class=target_class,
-        )
+        with temporary_loaded_model(entry, settings, registry.device) as active_entry:
+            outputs[key] = _compute_explanation_for_entry(
+                entry=active_entry,
+                input_tensor=input_tensor,
+                original_rgb=display_img,
+                class_names=settings.class_names,
+                method=norm_method,
+                target_layer_name=target_layer,
+                target_class=target_class,
+            )
 
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     return display_img, outputs, round(elapsed_ms, 2)

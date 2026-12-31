@@ -36,6 +36,7 @@ MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 
 DEFAULT_CORS_ORIGINS = [
     "https://solaraimonitoring.vercel.app",
+    "https://solarai-monitoring.vercel.app",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:3000",
@@ -78,6 +79,7 @@ class Settings:
     telemetry_interval_seconds: int = 10
     telemetry_retention_days: int = 30
     enable_telemetry_scheduler: bool = True
+    low_memory_sequential: bool = False
     supabase_url: Optional[str] = None
     supabase_service_role_key: Optional[str] = None
 
@@ -165,6 +167,13 @@ def load_settings() -> Settings:
         settings.inception_checkpoint_url = inc_url
     if vit_url:
         settings.incepvit_checkpoint_url = vit_url
+
+    env_seq = os.getenv("IMPECCABLE_LOW_MEMORY_SEQUENTIAL")
+    if env_seq is not None:
+        settings.low_memory_sequential = env_seq.strip().lower() in {"1", "true", "yes", "on"}
+    elif os.getenv("RENDER"):
+        # Render free instances have 512 MB RAM; sequential loading keeps peak RSS under limit.
+        settings.low_memory_sequential = True
 
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     return settings

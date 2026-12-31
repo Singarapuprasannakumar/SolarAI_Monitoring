@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import gc
 import hashlib
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Generator, Optional
 
 import httpx
 import torch
@@ -129,7 +130,11 @@ def _read_checkpoint(path: Path, device: torch.device) -> Dict[str, Any]:
     if size <= 0:
         raise ValueError(f"Checkpoint file is empty (0 bytes): {path}")
 
-    checkpoint = torch.load(path, map_location=device, weights_only=True)
+    # Use mmap=True when supported to reduce heap memory spikes on constrained CPU hosts.
+    try:
+        checkpoint = torch.load(path, map_location=device, weights_only=True, mmap=True)
+    except TypeError:
+        checkpoint = torch.load(path, map_location=device, weights_only=True)
     if not isinstance(checkpoint, dict):
         raise ValueError(f"Unexpected checkpoint format in {path}: expected dict, got {type(checkpoint)}")
     if "model_state_dict" not in checkpoint:
@@ -149,6 +154,7 @@ def _load_single_model(
     expected_classes: list[str],
     download_url: Optional[str] = None,
     expected_sha256: Optional[str] = None,
+    keep_in_memory: bool = True,
 ) -> LoadedModelEntry:
     entry = LoadedModelEntry(
         name=name,
@@ -174,7 +180,7 @@ def _load_single_model(
         model.to(device)
         model.eval()
 
-        entry.model = model
+        entry.model = model if keep_in_memory else None
         entry.loaded = True
         entry.architecture = checkpoint.get("architecture", name)
         entry.stage = checkpoint.get("stage")
@@ -183,6 +189,8 @@ def _load_single_model(
         entry.class_names = list(ckpt_classes) if ckpt_classes is not None else list(expected_classes)
         entry.image_size = int(checkpoint["image_size"]) if "image_size" in checkpoint else None
         entry.state_dict_keys = len(state_dict)
+        if not keep_in_memory:
+            del model
         del state_dict
         del checkpoint
         gc.collect()
@@ -193,9 +201,43 @@ def _load_single_model(
     return entry
 
 
+@contextmanager
+def temporary_loaded_model(
+    entry: LoadedModelEntry,
+    settings: Settings,
+    device: torch.device,
+) -> Generator[LoadedModelEntry, None, None]:
+    """Yield a ready model, loading on-demand in low-memory sequential mode."""
+    if entry.model is not None:
+        yield entry
+        return
+    if not entry.loaded:
+        raise RuntimeError(f"Model '{entry.name}' is not loaded: {entry.error or 'unknown error'}")
+
+    is_inc = entry.name == "InceptionV3"
+    builder = _build_inception_v3 if is_inc else _build_incep_vit
+    path = settings.inception_checkpoint if is_inc else settings.incepvit_checkpoint
+    checkpoint = _read_checkpoint(path, device)
+    state_dict = checkpoint["model_state_dict"]
+    model = builder(len(settings.class_names))
+    model.load_state_dict(state_dict, strict=True)
+    model.to(device)
+    model.eval()
+    del state_dict
+    del checkpoint
+    entry.model = model
+    try:
+        yield entry
+    finally:
+        entry.model = None
+        del model
+        gc.collect()
+
+
 def load_model_registry(settings: Settings) -> ModelRegistry:
     cuda_available = torch.cuda.is_available()
     device = torch.device("cuda" if cuda_available else "cpu")
+    keep_in_memory = not settings.low_memory_sequential
 
     inception_entry = _load_single_model(
         name="InceptionV3",
@@ -206,6 +248,7 @@ def load_model_registry(settings: Settings) -> ModelRegistry:
         expected_classes=settings.class_names,
         download_url=settings.inception_checkpoint_url,
         expected_sha256=settings.inception_checkpoint_sha256,
+        keep_in_memory=keep_in_memory,
     )
 
     incepvit_entry = _load_single_model(
@@ -217,6 +260,7 @@ def load_model_registry(settings: Settings) -> ModelRegistry:
         expected_classes=settings.class_names,
         download_url=settings.incepvit_checkpoint_url,
         expected_sha256=settings.incepvit_checkpoint_sha256,
+        keep_in_memory=keep_in_memory,
     )
 
     return ModelRegistry(
