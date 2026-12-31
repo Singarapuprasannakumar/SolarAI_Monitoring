@@ -116,7 +116,9 @@ def load_settings() -> Settings:
 
     env_origins = os.getenv("IMPECCABLE_CORS_ORIGINS")
     if env_origins:
-        settings.cors_origins = [o.strip() for o in env_origins.split(",") if o.strip()]
+        extra = [o.strip().rstrip("/") for o in env_origins.split(",") if o.strip()]
+        merged = list(dict.fromkeys([*settings.cors_origins, *extra]))
+        settings.cors_origins = merged
 
     env_prep = os.getenv("IMPECCABLE_PREPROCESSING_MODE")
     if env_prep in {"resize_direct", "resize_center_crop"}:
