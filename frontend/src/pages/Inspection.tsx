@@ -83,7 +83,19 @@ export default function Inspection() {
       if (hRes.status === 'fulfilled') {
         setBackendOnline(hRes.value.models_loaded);
         if (!hRes.value.models_loaded) {
-          setBackendError('Backend reachable, but one or more AI checkpoints failed to load. Check /models/status.');
+          try {
+            const ms = await api.getModelsStatus();
+            const failed = Object.entries(ms.models)
+              .filter(([, m]) => !m.loaded)
+              .map(([name, m]) => `${name}: ${m.error || 'not loaded'}`);
+            setBackendError(
+              failed.length > 0
+                ? `Checkpoint loading failed — ${failed.join(' | ')}`
+                : 'Backend reachable, but one or more AI checkpoints failed to load. Check /models/status.'
+            );
+          } catch {
+            setBackendError('Backend reachable, but one or more AI checkpoints failed to load. Check /models/status.');
+          }
         } else {
           setBackendError(null);
         }

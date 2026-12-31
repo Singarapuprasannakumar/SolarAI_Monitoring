@@ -57,9 +57,14 @@ async def _handle_prediction(
     db: Database = request.app.state.db
 
     if not registry.all_loaded:
+        issues = []
+        if not registry.inception.loaded:
+            issues.append(f"InceptionV3 ({registry.inception.error or 'not loaded'})")
+        if not registry.incepvit.loaded:
+            issues.append(f"IncepViT ({registry.incepvit.error or 'not loaded'})")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="One or more AI models are not loaded. Check /models/status for details.",
+            detail=f"AI model checkpoint(s) unavailable: {'; '.join(issues)}",
         )
 
     _raw_bytes, rgb_image, filename = await validate_and_read_image(file)
@@ -174,9 +179,14 @@ async def generate_gradcam(
     db: Database = request.app.state.db
 
     if not registry.all_loaded:
+        issues = []
+        if not registry.inception.loaded:
+            issues.append(f"InceptionV3 ({registry.inception.error or 'not loaded'})")
+        if not registry.incepvit.loaded:
+            issues.append(f"IncepViT ({registry.incepvit.error or 'not loaded'})")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="One or more AI models are not loaded. Check /models/status for details.",
+            detail=f"AI model checkpoint(s) unavailable: {'; '.join(issues)}",
         )
 
     _raw_bytes, rgb_image, filename = await validate_and_read_image(file)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import gc
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -159,9 +160,13 @@ def _load_single_model(
         entry.class_names = list(ckpt_classes) if ckpt_classes is not None else list(expected_classes)
         entry.image_size = int(checkpoint["image_size"]) if "image_size" in checkpoint else None
         entry.state_dict_keys = len(state_dict)
+        del state_dict
+        del checkpoint
+        gc.collect()
     except Exception as exc:
         entry.loaded = False
         entry.error = f"{type(exc).__name__}: {exc}"
+        gc.collect()
     return entry
 
 
